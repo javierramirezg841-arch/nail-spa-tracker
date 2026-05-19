@@ -1,734 +1,557 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 
-const SCRIPT_URL =
-  "https://script.google.com/macros/s/AKfycbzdhd10l78y3BNQdQBgscrCVtxNXVmoPNQPlXR1Eokv3OP0orHIywwHzHIBSVd1nMTi/exec";
+const PINK = "#C8405A";
+const PINK_LIGHT = "#F9E8EC";
+const PINK_MID = "#E8748A";
+const BORDER = "#F2D0D8";
 
-const PRESET_SERVICES = [
-  "Manicura básica","Pedicura básica","Gel semipermanente",
-  "Uñas de acrílico (un tono)","Uñas de acrílico con diseño","Otro",
+const CATALOG = [
+  { cat: "Gel Manos y Pies", items: [
+    { id:"g1", name:"Gel 1 Tono", price:150 },
+    { id:"g2", name:"Gel 3 Tonos", price:190 },
+    { id:"g3", name:"Gel 5 Tonos", price:220 },
+    { id:"g4", name:"Vitamina", price:70 },
+  ]},
+  { cat: "Gel con Diseño", items: [
+    { id:"gd1", name:"Gel Diseño French", price:250 },
+    { id:"gd2", name:"Gel Diseño (a partir de)", price:300 },
+    { id:"gd3", name:"Vitamina", price:70 },
+  ]},
+  { cat: "Acrílico", items: [
+    { id:"a1", name:"Acrílico Natural", price:400 },
+    { id:"a2", name:"Acrílico 1-2 Tonos", price:450 },
+    { id:"a3", name:"Acrílico 3 Tonos", price:490 },
+    { id:"a4", name:"Acrílico 5 Tonos", price:500 },
+  ]},
+  { cat: "Baño de Acrílico", items: [
+    { id:"ba1", name:"Baño Natural", price:300 },
+    { id:"ba2", name:"Baño 1 Tono", price:350 },
+    { id:"ba3", name:"Baño Diseño (a partir de)", price:390 },
+  ]},
+  { cat: "Acrílico con Diseño", items: [
+    { id:"ad1", name:"Acrílico con Diseño (a partir de)", price:550 },
+    { id:"ad2", name:"Acrílico French", price:550 },
+  ]},
+  { cat: "Rubber – Nivelación", items: [
+    { id:"rn1", name:"Rubber Natural", price:300 },
+    { id:"rn2", name:"Rubber 1-2 Tonos", price:380 },
+    { id:"rn3", name:"Rubber Diseño (a partir de)", price:430 },
+  ]},
+  { cat: "Rubber – Retoque", items: [
+    { id:"rr1", name:"Rubber Retoque Natural", price:250 },
+    { id:"rr2", name:"Rubber Retoque 1-2 Tonos", price:300 },
+    { id:"rr3", name:"Rubber Retoque Diseño (a partir de)", price:380 },
+  ]},
+  { cat: "Retoque Acrílico", items: [
+    { id:"rt1", name:"Retoque Acrílico Natural", price:350 },
+    { id:"rt2", name:"Retoque Acrílico 1-2 Tonos", price:400 },
+    { id:"rt3", name:"Retoque Acrílico 5 Tonos", price:450 },
+    { id:"rt4", name:"Retoque Acrílico con Diseño", price:500 },
+  ]},
+  { cat: "Pedicure y Manicure", items: [
+    { id:"pm1", name:"Pedicure Jelly Gel Liso Pies", price:450 },
+    { id:"pm2", name:"Pedicure Jelly Manos y Pies", price:550 },
+    { id:"pm3", name:"Jelly Spa sin Pedi + Gel Liso Pies", price:300 },
+    { id:"pm4", name:"Manicure Gel Liso", price:350 },
+    { id:"pm5", name:"Manicure sin Gel", price:200 },
+    { id:"pm6", name:"Acripie Completo", price:450 },
+  ]},
+  { cat: "Retiros", items: [
+    { id:"r1", name:"Retiro Gel", price:70 },
+    { id:"r2", name:"Retiro Acrílico / Polygel / Press On", price:130 },
+    { id:"r3", name:"Retiro Rubber", price:100 },
+  ]},
+  { cat: "Piedras y Stickers", items: [
+    { id:"ps1", name:"Piedra Chica", price:5 },
+    { id:"ps2", name:"Piedra Grande", price:10 },
+    { id:"ps3", name:"Sticker", price:15 },
+  ]},
 ];
-const PAYMENT_METHODS = ["Efectivo","Transferencia","Tarjeta"];
-const COLOR_PALETTE = [
-  "#B5606B","#5B6FA8","#6B9E78","#C4894A","#7B5EA8","#A07B5E",
-  "#5E8FA0","#A85E7B","#7A9E5B","#8B6BA0",
+
+const ALL_SERVICES = CATALOG.flatMap(c => c.items.map(i => ({ ...i, cat: c.cat })));
+const PAY_METHODS = ["Efectivo", "Transferencia", "Tarjeta"];
+const DEFAULT_MANIS = [
+  { id:"m1", name:"Manicurista 1", commission:10, goal:3500, color:"#C8405A" },
+  { id:"m2", name:"Manicurista 2", commission:10, goal:3500, color:"#E8748A" },
+  { id:"m3", name:"Manicurista 3", commission:10, goal:3500, color:"#9B3F72" },
 ];
 
-const fmtMXN = (n) =>
-  new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",minimumFractionDigits:0}).format(Math.round(n));
+const fmt = n => `$${Math.round(n).toLocaleString("es-MX")}`;
+const todayStr = () => new Date().toISOString().split("T")[0];
+const fmtDate = d => new Date(d + "T12:00:00").toLocaleDateString("es-MX", { weekday:"short", day:"numeric", month:"short" });
 
-const getWeekKey = () => {
-  const now = new Date(), start = new Date(now);
-  start.setDate(now.getDate() - now.getDay());
-  return `week-${start.toISOString().slice(0,10)}`;
-};
-const getWeekLabel = () => {
-  const now = new Date(), start = new Date(now);
-  start.setDate(now.getDate() - now.getDay());
-  const end = new Date(start); end.setDate(start.getDate()+6);
-  const fmt = (d) => d.toLocaleDateString("es-MX",{day:"numeric",month:"short"});
-  return `${fmt(start)} – ${fmt(end)}`;
-};
-const todayLabel = () =>
-  new Date().toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long"});
-
-const DEFAULT_MANICURISTS = {
-  Irene:  { goal:5000, commission:0.10, color:"#B5606B" },
-  Naylea: { goal:5000, commission:0.15, color:"#5B6FA8" },
-};
-
-const EMPTY = (manicurists) => {
-  const m = manicurists || DEFAULT_MANICURISTS;
-  const entries = {};
-  Object.keys(m).forEach(k => entries[k] = []);
-  return { weekKey: getWeekKey(), manicurists: m, entries, history: [] };
-};
-
-const EMPTY_FORM = () => ({
-  svc: PRESET_SERVICES[0], svcManual: "", useManual: false,
-  amount: "", tip: "", payment: "Efectivo", note: "",
-});
-
-async function sheetLoad() {
-  try {
-    const res = await fetch(SCRIPT_URL);
-    const text = await res.text();
-    if (!text || text==="{}") return null;
-    return JSON.parse(text);
-  } catch { return null; }
-}
-async function sheetSave(payload) {
-  try {
-    await fetch(SCRIPT_URL,{
-      method:"POST", mode:"no-cors",
-      headers:{"Content-Type":"text/plain"},
-      body: JSON.stringify(payload),
-    });
-  } catch {}
+function Pill({ label, active, onClick, color }) {
+  return (
+    <button onClick={onClick} style={{
+      padding:"6px 14px", borderRadius:20,
+      border:`1px solid ${active ? (color||PINK) : BORDER}`,
+      background: active ? (color||PINK) : "white",
+      color: active ? "white" : "#888",
+      fontSize:12, cursor:"pointer", fontWeight: active ? 700 : 400, whiteSpace:"nowrap",
+    }}>{label}</button>
+  );
 }
 
-// ── Main App ─────────────────────────────────────────────────────────────────
+function Card({ children, style }) {
+  return (
+    <div style={{ background:"white", border:`1px solid ${BORDER}`, borderRadius:12, padding:"14px 16px", ...style }}>
+      {children}
+    </div>
+  );
+}
+
+function Label({ children }) {
+  return <div style={{ fontSize:10, color:"#bbb", letterSpacing:1.5, textTransform:"uppercase", marginBottom:7 }}>{children}</div>;
+}
 
 export default function App() {
-  const [data, setData]     = useState(null);
+  const [tab, setTab] = useState("add");
+  const [entries, setEntries] = useState([]);
+  const [manis, setManis] = useState(DEFAULT_MANIS);
   const [loading, setLoading] = useState(true);
-  const [syncing, setSyncing] = useState(false);
-  const [syncOk, setSyncOk]   = useState(null);
-  const [view, setView]       = useState("tracker");
-  const [forms, setForms]     = useState({});
+  const [saved, setSaved] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const saved = await sheetLoad();
-    const wk = getWeekKey();
-    if (saved && saved.weekKey === wk) {
-      if (!saved.manicurists) saved.manicurists = DEFAULT_MANICURISTS;
-      setData(saved);
-      initForms(saved.manicurists);
-    } else if (saved && saved.weekKey !== wk) {
-      const m = saved.manicurists || DEFAULT_MANICURISTS;
-      const fresh = EMPTY(m);
-      fresh.history = [...(saved.history||[]), {weekKey:saved.weekKey, entries:saved.entries, manicurists:m}];
-      setData(fresh); initForms(m);
-      await sheetSave(fresh);
-    } else {
-      const fresh = EMPTY();
-      setData(fresh); initForms(fresh.manicurists);
-    }
-    setLoading(false);
+  const [maniId, setManiId] = useState("");
+  const [catIdx, setCatIdx] = useState(0);
+  const [svcId, setSvcId] = useState(null);
+  const [isManual, setIsManual] = useState(false);
+  const [manualName, setManualName] = useState("");
+  const [manualPrice, setManualPrice] = useState("");
+  const [pay, setPay] = useState("Efectivo");
+  const [tip, setTip] = useState("");
+  const [client, setClient] = useState("");
+  const [editManiIdx, setEditManiIdx] = useState(null);
+  const [newManiName, setNewManiName] = useState("");
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [er, mr] = await Promise.all([
+          window.storage.get("jcnails-entries").catch(() => null),
+          window.storage.get("jcnails-manis").catch(() => null),
+        ]);
+        if (er?.value) setEntries(JSON.parse(er.value));
+        if (mr?.value) setManis(JSON.parse(mr.value));
+      } catch {}
+      setLoading(false);
+    })();
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  async function persist(ne, nm) {
+    try {
+      if (ne !== undefined) await window.storage.set("jcnails-entries", JSON.stringify(ne));
+      if (nm !== undefined) await window.storage.set("jcnails-manis", JSON.stringify(nm));
+    } catch {}
+    setSaved(true);
+    setTimeout(() => setSaved(false), 1800);
+  }
 
-  const initForms = (m) => {
-    const f = {};
-    Object.keys(m).forEach(k => f[k] = EMPTY_FORM());
-    setForms(f);
-  };
+  const todaySvcs = CATALOG[catIdx]?.items || [];
+  const selSvc = ALL_SERVICES.find(s => s.id === svcId);
 
-  const persist = async (nd) => {
-    setSyncing(true); setSyncOk(null);
-    await sheetSave(nd);
-    setSyncing(false); setSyncOk(true);
-    setTimeout(() => setSyncOk(null), 2500);
-  };
-
-  const setForm = (name, patch) =>
-    setForms(p => ({ ...p, [name]: { ...p[name], ...patch } }));
-
-  const addEntry = (name) => {
-    const f = forms[name];
-    const amount = parseFloat(f.amount);
-    if (!amount || amount <= 0) return;
-    const tip = parseFloat(f.tip) || 0;
-    const svcLabel = f.useManual ? (f.svcManual.trim() || "Otro") : f.svc;
+  function addEntry() {
+    if (!maniId) return alert("Selecciona una manicurista");
+    const nm = isManual ? manualName.trim() : selSvc?.name;
+    const pr = isManual ? parseFloat(manualPrice) : selSvc?.price;
+    if (!nm || !pr || isNaN(pr)) return alert("Completa servicio y precio");
     const entry = {
-      id: Date.now(), amount, tip, service: svcLabel,
-      payment: f.payment, note: f.note,
-      time: new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}),
-      day:  new Date().toLocaleDateString("es-MX",{weekday:"short",day:"numeric"}),
+      id: Date.now(), date: todayStr(), ts: new Date().toISOString(),
+      maniId, service: nm, cat: isManual ? "Otro" : CATALOG[catIdx].cat,
+      price: pr, pay, tip: parseFloat(tip) || 0, client: client.trim(),
     };
-    const nd = { ...data, entries: { ...data.entries, [name]: [...data.entries[name], entry] } };
-    setData(nd); persist(nd);
-    setForm(name, EMPTY_FORM());
-  };
+    const next = [entry, ...entries];
+    setEntries(next); persist(next, undefined);
+    setSvcId(null); setTip(""); setClient(""); setManualName(""); setManualPrice("");
+  }
 
-  const updateEntry = (name, id, fields) => {
-    const nd = {
-      ...data,
-      entries: { ...data.entries, [name]: data.entries[name].map(e => e.id===id ? {...e,...fields} : e) },
-    };
-    setData(nd); persist(nd);
-  };
+  function delEntry(id) {
+    const next = entries.filter(e => e.id !== id);
+    setEntries(next); persist(next, undefined);
+  }
 
-  const removeEntry = (name, id) => {
-    const nd = { ...data, entries: { ...data.entries, [name]: data.entries[name].filter(e => e.id!==id) } };
-    setData(nd); persist(nd);
-  };
+  const getMani = id => manis.find(m => m.id === id) || { name:"Desconocida", color:"#aaa", commission:10 };
 
-  const resetWeek = async () => {
-    if (!confirm("¿Cerrar la semana y empezar una nueva?\nSe guardará en el historial.")) return;
-    const m = data.manicurists;
-    const fresh = EMPTY(m);
-    fresh.history = [...(data.history||[]), {weekKey:data.weekKey, entries:data.entries, manicurists:m}];
-    setData(fresh); initForms(m); await persist(fresh);
-  };
+  const today = todayStr();
+  const todayEnt = entries.filter(e => e.date === today);
+  const todayTotal = todayEnt.reduce((s, e) => s + e.price, 0);
+  const todayTips = todayEnt.reduce((s, e) => s + e.tip, 0);
+  const todayByPay = PAY_METHODS.map(m => ({ m, total: todayEnt.filter(e => e.pay === m).reduce((s, e) => s + e.price, 0) }));
 
-  const addManicurist = (name, goal, commission, color) => {
-    const m = { ...data.manicurists, [name]: { goal, commission, color } };
-    const entries = { ...data.entries, [name]: [] };
-    const nd = { ...data, manicurists: m, entries };
-    setData(nd); persist(nd);
-    setForms(p => ({ ...p, [name]: EMPTY_FORM() }));
-  };
+  const dateGroups = {};
+  entries.forEach(e => { if (!dateGroups[e.date]) dateGroups[e.date] = []; dateGroups[e.date].push(e); });
+  const sortedDates = Object.keys(dateGroups).sort((a, b) => b.localeCompare(a));
 
-  const removeManicurist = (name) => {
-    if (!confirm(`¿Eliminar a ${name}? Se borrarán todos sus registros de esta semana.`)) return;
-    const m = { ...data.manicurists };
-    const entries = { ...data.entries };
-    delete m[name]; delete entries[name];
-    const nd = { ...data, manicurists: m, entries };
-    setData(nd); persist(nd);
-    setForms(p => { const f={...p}; delete f[name]; return f; });
-  };
-
-  if (loading || !data) return (
-    <div style={{padding:"3rem",textAlign:"center"}}>
-      <p style={{color:"var(--color-text-secondary)",fontSize:14}}>Conectando con Google Sheets…</p>
+  if (loading) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"center", height:"80vh", color:PINK, fontFamily:"sans-serif", fontSize:14 }}>
+      Cargando JC Nails...
     </div>
   );
 
-  const manicurists = data.manicurists || DEFAULT_MANICURISTS;
-  const names = Object.keys(manicurists);
-  const totals = {};
-  const tips   = {};
-  names.forEach(n => {
-    totals[n] = data.entries[n].reduce((s,e) => s + e.amount, 0);
-    tips[n]   = data.entries[n].reduce((s,e) => s + (e.tip||0), 0);
-  });
-
-  const syncIcon  = syncing ? "ti-loader-2" : syncOk ? "ti-circle-check" : "ti-brand-google";
-  const syncColor = syncing ? "var(--color-text-secondary)" : syncOk ? "#3B6D11" : "var(--color-text-secondary)";
-  const syncMsg   = syncing ? "Guardando…" : syncOk ? "Guardado en Google Sheets ✓" : todayLabel();
-
-  const NAV = [
-    {id:"tracker", icon:"ti-layout-columns", label:"Tracker"},
-    {id:"resumen", icon:"ti-chart-bar",      label:"Resumen"},
-    {id:"historial",icon:"ti-history",       label:"Historial"},
-    {id:"config",  icon:"ti-settings",       label:"Manicuristas"},
-  ];
-
   return (
-    <div style={{padding:"1.25rem 1rem 2.5rem",fontFamily:"var(--font-sans)"}}>
-      <h2 className="sr-only">Nail Spa — Registro semanal</h2>
+    <div style={{ fontFamily:"-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", background:"#FDF5F7", minHeight:"100vh", maxWidth:520, margin:"0 auto" }}>
 
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:"1.5rem",flexWrap:"wrap",gap:8}}>
-        <div>
-          <p style={{fontSize:20,fontWeight:500,margin:0,color:"var(--color-text-primary)"}}>
-            Nail Spa · Semana {getWeekLabel()}
-          </p>
-          <p style={{fontSize:12,color:syncOk?"#3B6D11":"var(--color-text-secondary)",margin:"3px 0 0",display:"flex",alignItems:"center",gap:5}}>
-            <i className={`ti ${syncIcon}`} style={{fontSize:13,color:syncColor}} aria-hidden="true"/>
-            {syncMsg}
-          </p>
+      {/* HEADER */}
+      <div style={{ background:PINK, padding:"18px 20px 16px", color:"white" }}>
+        <div style={{ fontSize:9, letterSpacing:2.5, opacity:0.7, marginBottom:2 }}>JC NAILS FOR YOU</div>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+          <div>
+            <div style={{ fontSize:20, fontWeight:700 }}>Tracker de Servicios</div>
+            <div style={{ fontSize:11, opacity:0.8, marginTop:2 }}>
+              {new Date().toLocaleDateString("es-MX", { weekday:"long", day:"numeric", month:"long" })}
+            </div>
+          </div>
+          {saved && (
+            <div style={{ background:"rgba(255,255,255,0.2)", borderRadius:6, padding:"3px 8px", fontSize:11, marginTop:4 }}>
+              ✓ Guardado
+            </div>
+          )}
         </div>
-        <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-          {NAV.map(btn => (
-            <button key={btn.id} onClick={() => setView(btn.id)}
-              style={{fontSize:12, background: view===btn.id ? "var(--color-background-secondary)" : undefined}}>
-              <i className={`ti ${btn.icon}`} aria-hidden="true" style={{marginRight:4}}/>{btn.label}
-            </button>
+        <div style={{ display:"flex", gap:8, marginTop:14 }}>
+          {[
+            { label:"HOY", val:fmt(todayTotal), accent:true },
+            { label:"SERVICIOS", val:todayEnt.length },
+            { label:"PROPINAS", val:fmt(todayTips) },
+          ].map(s => (
+            <div key={s.label} style={{
+              flex:1, background: s.accent ? "rgba(255,255,255,0.2)" : "rgba(255,255,255,0.1)",
+              borderRadius:8, padding:"10px 10px 8px", textAlign:"center",
+              border: s.accent ? "1px solid rgba(255,255,255,0.3)" : "none",
+            }}>
+              <div style={{ fontSize:18, fontWeight:700, color:"white" }}>{s.val}</div>
+              <div style={{ fontSize:9, color:"rgba(255,255,255,0.7)", letterSpacing:1.2, marginTop:2 }}>{s.label}</div>
+            </div>
           ))}
-          <button onClick={resetWeek} style={{fontSize:12}}>
-            <i className="ti ti-calendar-plus" aria-hidden="true" style={{marginRight:4}}/>Nueva semana
-          </button>
         </div>
       </div>
 
-      {view==="tracker"   && <TrackerView data={data} manicurists={manicurists} names={names} totals={totals} tips={tips} forms={forms} setForm={setForm} addEntry={addEntry} updateEntry={updateEntry} removeEntry={removeEntry}/>}
-      {view==="resumen"   && <ResumenView data={data} manicurists={manicurists} names={names} totals={totals} tips={tips}/>}
-      {view==="historial" && <HistorialView history={data.history||[]}/>}
-      {view==="config"    && <ConfigView manicurists={manicurists} names={names} addManicurist={addManicurist} removeManicurist={removeManicurist}/>}
-    </div>
-  );
-}
-
-// ── Entry Form ────────────────────────────────────────────────────────────────
-
-function EntryForm({ name, meta, form, setForm, addEntry }) {
-  return (
-    <div style={{border:"0.5px solid var(--color-border-tertiary)",borderRadius:"var(--border-radius-md)",padding:"12px",marginBottom:14}}>
-      <p style={{fontSize:11,color:"var(--color-text-secondary)",margin:"0 0 10px",fontWeight:500,textTransform:"uppercase",letterSpacing:"0.05em"}}>
-        Registrar servicio
-      </p>
-
-      {/* Service toggle */}
-      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
-        <label style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:"var(--color-text-secondary)",cursor:"pointer"}}>
-          <input type="checkbox" checked={form.useManual}
-            onChange={e => setForm(name,{useManual:e.target.checked})}
-            style={{width:14,height:14,cursor:"pointer"}}/>
-          Escribir manualmente
-        </label>
-      </div>
-
-      {form.useManual ? (
-        <input type="text" placeholder="Nombre del servicio" value={form.svcManual}
-          onChange={e => setForm(name,{svcManual:e.target.value})}
-          style={{width:"100%",marginBottom:8,fontSize:13}}/>
-      ) : (
-        <select value={form.svc} onChange={e => setForm(name,{svc:e.target.value})}
-          style={{width:"100%",marginBottom:8,fontSize:13}}>
-          {PRESET_SERVICES.map(s => <option key={s}>{s}</option>)}
-        </select>
-      )}
-
-      {/* Amount + tip row */}
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:7,marginBottom:8}}>
-        <div>
-          <label style={{fontSize:11,color:"var(--color-text-secondary)",display:"block",marginBottom:3}}>Monto $</label>
-          <input type="number" min="0" placeholder="0" value={form.amount}
-            onChange={e => setForm(name,{amount:e.target.value})}
-            onKeyDown={e => e.key==="Enter" && addEntry(name)}
-            style={{width:"100%",fontSize:14}}/>
-        </div>
-        <div>
-          <label style={{fontSize:11,color:"var(--color-text-secondary)",display:"block",marginBottom:3}}>Propina $</label>
-          <input type="number" min="0" placeholder="0" value={form.tip}
-            onChange={e => setForm(name,{tip:e.target.value})}
-            onKeyDown={e => e.key==="Enter" && addEntry(name)}
-            style={{width:"100%",fontSize:14}}/>
-        </div>
-      </div>
-
-      {/* Payment method */}
-      <div style={{marginBottom:8}}>
-        <label style={{fontSize:11,color:"var(--color-text-secondary)",display:"block",marginBottom:5}}>Método de pago</label>
-        <div style={{display:"flex",gap:6}}>
-          {PAYMENT_METHODS.map(pm => {
-            const active = form.payment===pm;
-            return (
-              <button key={pm} onClick={() => setForm(name,{payment:pm})}
-                style={{flex:1,fontSize:12,padding:"5px 4px",
-                  background: active ? meta.color : undefined,
-                  color: active ? "#fff" : undefined,
-                  border: active ? "none" : undefined,
-                  borderRadius:"var(--border-radius-md)",cursor:"pointer"}}>
-                {pm}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Note */}
-      <input type="text" placeholder="Nota (opcional)" value={form.note}
-        onChange={e => setForm(name,{note:e.target.value})}
-        onKeyDown={e => e.key==="Enter" && addEntry(name)}
-        style={{width:"100%",marginBottom:10,fontSize:13}}/>
-
-      <button onClick={() => addEntry(name)}
-        style={{width:"100%",fontSize:13,background:meta.color,color:"#fff",border:"none",borderRadius:"var(--border-radius-md)",padding:"8px 0",cursor:"pointer"}}>
-        <i className="ti ti-plus" aria-hidden="true" style={{marginRight:5}}/>Agregar servicio
-      </button>
-    </div>
-  );
-}
-
-// ── Entry Card (with inline edit) ─────────────────────────────────────────────
-
-function EntryCard({ entry, meta, name, updateEntry, removeEntry }) {
-  const [editing, setEditing] = useState(false);
-  const [ea, setEa] = useState(String(entry.amount));
-  const [et, setEt] = useState(String(entry.tip||0));
-  const [es, setEs] = useState(entry.service);
-  const [em, setEm] = useState(entry.payment||"Efectivo");
-  const [en, setEn] = useState(entry.note||"");
-  const [useManual, setUseManual] = useState(!PRESET_SERVICES.includes(entry.service));
-
-  const save = () => {
-    const amount = parseFloat(ea);
-    if (!amount||amount<=0) return;
-    updateEntry(name, entry.id, { amount, tip:parseFloat(et)||0, service:es, payment:em, note:en });
-    setEditing(false);
-  };
-  const cancel = () => {
-    setEa(String(entry.amount)); setEt(String(entry.tip||0));
-    setEs(entry.service); setEm(entry.payment||"Efectivo"); setEn(entry.note||"");
-    setUseManual(!PRESET_SERVICES.includes(entry.service));
-    setEditing(false);
-  };
-
-  const payIcon = entry.payment==="Transferencia" ? "ti-transfer" : entry.payment==="Tarjeta" ? "ti-credit-card" : "ti-cash";
-
-  if (editing) return (
-    <div style={{padding:"10px 12px",background:"var(--color-background-secondary)",borderRadius:"var(--border-radius-md)",border:`1px solid ${meta.color}55`}}>
-      <p style={{fontSize:11,color:meta.color,margin:"0 0 8px",fontWeight:500,textTransform:"uppercase",letterSpacing:"0.05em"}}>Editando</p>
-
-      <label style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:"var(--color-text-secondary)",cursor:"pointer",marginBottom:7}}>
-        <input type="checkbox" checked={useManual} onChange={e => { setUseManual(e.target.checked); if(!e.target.checked) setEs(PRESET_SERVICES[0]); }} style={{width:14,height:14}}/>
-        Escribir manualmente
-      </label>
-      {useManual
-        ? <input type="text" value={es} onChange={e=>setEs(e.target.value)} style={{width:"100%",marginBottom:7,fontSize:13}}/>
-        : <select value={es} onChange={e=>setEs(e.target.value)} style={{width:"100%",marginBottom:7,fontSize:13}}>
-            {PRESET_SERVICES.map(s=><option key={s}>{s}</option>)}
-          </select>
-      }
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:7,marginBottom:7}}>
-        <div>
-          <label style={{fontSize:11,color:"var(--color-text-secondary)",display:"block",marginBottom:3}}>Monto $</label>
-          <input type="number" value={ea} onChange={e=>setEa(e.target.value)} style={{width:"100%",fontSize:13}}/>
-        </div>
-        <div>
-          <label style={{fontSize:11,color:"var(--color-text-secondary)",display:"block",marginBottom:3}}>Propina $</label>
-          <input type="number" value={et} onChange={e=>setEt(e.target.value)} style={{width:"100%",fontSize:13}}/>
-        </div>
-      </div>
-      <div style={{display:"flex",gap:5,marginBottom:7}}>
-        {PAYMENT_METHODS.map(pm=>(
-          <button key={pm} onClick={()=>setEm(pm)}
-            style={{flex:1,fontSize:11,padding:"4px 2px",background:em===pm?meta.color:undefined,color:em===pm?"#fff":undefined,border:em===pm?"none":undefined,borderRadius:"var(--border-radius-md)",cursor:"pointer"}}>
-            {pm}
-          </button>
+      {/* NAV */}
+      <div style={{ display:"flex", background:"white", borderBottom:`1px solid ${BORDER}` }}>
+        {[["add","+ Registrar"],["today","Resumen"],["history","Historial"],["settings","Manicuristas"]].map(([k,l]) => (
+          <button key={k} onClick={() => setTab(k)} style={{
+            flex:1, padding:"10px 2px", border:"none", background:"none", cursor:"pointer",
+            fontSize:10, letterSpacing:0.3, fontWeight: tab===k ? 700 : 400,
+            color: tab===k ? PINK : "#bbb",
+            borderBottom: tab===k ? `2px solid ${PINK}` : "2px solid transparent",
+          }}>{l}</button>
         ))}
       </div>
-      <input type="text" placeholder="Nota" value={en} onChange={e=>setEn(e.target.value)} style={{width:"100%",marginBottom:9,fontSize:13}}/>
-      <div style={{display:"flex",gap:7}}>
-        <button onClick={save} style={{flex:1,fontSize:12,background:meta.color,color:"#fff",border:"none",borderRadius:"var(--border-radius-md)",padding:"7px 0",cursor:"pointer"}}>
-          <i className="ti ti-check" aria-hidden="true" style={{marginRight:4}}/>Guardar
-        </button>
-        <button onClick={cancel} style={{flex:1,fontSize:12,padding:"7px 0"}}>Cancelar</button>
-      </div>
-    </div>
-  );
 
-  return (
-    <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",padding:"8px 10px",background:"var(--color-background-secondary)",borderRadius:"var(--border-radius-md)",fontSize:13}}>
-      <div style={{flex:1}}>
-        <span style={{color:meta.color,fontWeight:500}}>{fmtMXN(entry.amount)}</span>
-        {entry.tip>0 && <span style={{fontSize:11,color:"#3B6D11",marginLeft:5}}>+{fmtMXN(entry.tip)} propina</span>}
-        <span style={{color:"var(--color-text-secondary)",marginLeft:6,fontSize:12}}>{entry.service}</span>
-        <div style={{display:"flex",alignItems:"center",gap:6,marginTop:2}}>
-          <i className={`ti ${payIcon}`} style={{fontSize:11,color:"var(--color-text-tertiary)"}}/>
-          <span style={{fontSize:11,color:"var(--color-text-tertiary)"}}>{entry.payment||"Efectivo"} · {entry.day} · {entry.time}</span>
-        </div>
-        {entry.note && <p style={{fontSize:11,color:"var(--color-text-tertiary)",margin:"2px 0 0"}}>{entry.note}</p>}
-      </div>
-      <div style={{display:"flex",gap:4,marginLeft:8,flexShrink:0}}>
-        <button onClick={()=>setEditing(true)}
-          style={{background:"var(--color-background-tertiary)",border:"0.5px solid var(--color-border-tertiary)",borderRadius:"var(--border-radius-md)",padding:"4px 8px",cursor:"pointer",fontSize:13,lineHeight:1}}
-          aria-label="Editar">
-          ✏️
-        </button>
-        <button onClick={()=>{ if(confirm("¿Eliminar este servicio?")) removeEntry(name,entry.id); }}
-          style={{background:"#fff0f0",border:"0.5px solid #f5c0c0",borderRadius:"var(--border-radius-md)",padding:"4px 8px",cursor:"pointer",fontSize:13,lineHeight:1}}
-          aria-label="Eliminar">
-          🗑️
-        </button>
-      </div>
-    </div>
-  );
-}
+      <div style={{ padding:16 }}>
 
-// ── Tracker View ──────────────────────────────────────────────────────────────
+        {tab === "add" && (
+          <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
 
-function TrackerView({ data, manicurists, names, totals, tips, forms, setForm, addEntry, updateEntry, removeEntry }) {
-  return (
-    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(290px,1fr))",gap:"1.25rem"}}>
-      {names.map(name => {
-        const meta = manicurists[name];
-        const total = totals[name];
-        const tip   = tips[name];
-        const pct   = Math.min((total/meta.goal)*100, 100);
-        const commission = total * meta.commission;
-        const reached = total >= meta.goal;
-        const entries = data.entries[name] || [];
-        const form = forms[name] || EMPTY_FORM();
-
-        return (
-          <div key={name} style={{background:"var(--color-background-primary)",border:"0.5px solid var(--color-border-tertiary)",borderRadius:"var(--border-radius-lg)",overflow:"hidden"}}>
-            <div style={{background:meta.color,padding:"11px 16px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-              <span style={{fontWeight:500,fontSize:16,color:"#fff"}}>{name}</span>
-              <span style={{fontSize:12,color:"rgba(255,255,255,0.88)"}}>comisión {(meta.commission*100).toFixed(0)}%</span>
+            <div>
+              <Label>Cliente (opcional)</Label>
+              <input value={client} onChange={e => setClient(e.target.value)} placeholder="Nombre del cliente..."
+                style={{ width:"100%", padding:"10px 12px", border:`1px solid ${BORDER}`, borderRadius:8, fontSize:13, boxSizing:"border-box", background:"white" }} />
             </div>
 
-            <div style={{padding:"14px 16px"}}>
-              {/* Progress */}
-              <div style={{marginBottom:12}}>
-                <div style={{display:"flex",justifyContent:"space-between",fontSize:13,marginBottom:5}}>
-                  <span style={{color:"var(--color-text-secondary)"}}>Meta semanal</span>
-                  <span style={{fontWeight:500,color:reached?meta.color:"var(--color-text-primary)"}}>
-                    {fmtMXN(total)} / {fmtMXN(meta.goal)}
-                  </span>
-                </div>
-                <div style={{background:"var(--color-background-tertiary)",borderRadius:99,height:7,overflow:"hidden"}}>
-                  <div style={{width:`${pct}%`,height:"100%",background:meta.color,borderRadius:99,transition:"width 0.5s"}}/>
-                </div>
-                {reached && <p style={{fontSize:12,color:meta.color,margin:"4px 0 0",fontWeight:500}}><i className="ti ti-circle-check" aria-hidden="true" style={{marginRight:4}}/>¡Meta alcanzada!</p>}
+            <div>
+              <Label>Manicurista *</Label>
+              <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
+                {manis.map(m => (
+                  <Pill key={m.id} label={m.name} active={maniId===m.id} color={m.color} onClick={() => setManiId(m.id)} />
+                ))}
               </div>
-
-              {/* Stats row */}
-              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:7,marginBottom:14}}>
-                <div style={{background:"var(--color-background-secondary)",borderRadius:"var(--border-radius-md)",padding:"8px 11px"}}>
-                  <p style={{fontSize:11,color:"var(--color-text-secondary)",margin:"0 0 2px"}}>Comisión</p>
-                  <p style={{fontSize:15,fontWeight:500,margin:0,color:meta.color}}>{fmtMXN(commission)}</p>
-                </div>
-                <div style={{background:"var(--color-background-secondary)",borderRadius:"var(--border-radius-md)",padding:"8px 11px"}}>
-                  <p style={{fontSize:11,color:"var(--color-text-secondary)",margin:"0 0 2px"}}>Propinas</p>
-                  <p style={{fontSize:15,fontWeight:500,margin:0,color:"#3B6D11"}}>{fmtMXN(tip)}</p>
-                </div>
-              </div>
-
-              <EntryForm name={name} meta={meta} form={form} setForm={setForm} addEntry={addEntry}/>
-
-              {entries.length===0
-                ? <p style={{fontSize:13,color:"var(--color-text-tertiary)",textAlign:"center",padding:"6px 0"}}>Sin servicios registrados</p>
-                : <>
-                    <div style={{display:"flex",flexDirection:"column",gap:5,maxHeight:320,overflowY:"auto"}}>
-                      {[...entries].reverse().map(e =>
-                        <EntryCard key={e.id} entry={e} meta={meta} name={name} updateEntry={updateEntry} removeEntry={removeEntry}/>
-                      )}
-                    </div>
-                    <p style={{fontSize:11,color:"var(--color-text-tertiary)",textAlign:"right",margin:"6px 0 0"}}>
-                      {entries.length} servicio{entries.length!==1?"s":""} · toca ✏️ para editar o 🗑️ para eliminar
-                    </p>
-                  </>
-              }
             </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
-// ── Resumen View ──────────────────────────────────────────────────────────────
+            <div style={{ display:"flex", gap:6 }}>
+              <button onClick={() => setIsManual(false)} style={{
+                flex:1, padding:"8px", borderRadius:8, border:`1px solid ${!isManual ? PINK : BORDER}`,
+                background:!isManual ? PINK_LIGHT : "white", color:!isManual ? PINK : "#aaa",
+                fontWeight:!isManual?700:400, fontSize:12, cursor:"pointer",
+              }}>Menú de servicios</button>
+              <button onClick={() => setIsManual(true)} style={{
+                flex:1, padding:"8px", borderRadius:8, border:`1px solid ${isManual ? PINK : BORDER}`,
+                background:isManual ? PINK_LIGHT : "white", color:isManual ? PINK : "#aaa",
+                fontWeight:isManual?700:400, fontSize:12, cursor:"pointer",
+              }}>Servicio manual</button>
+            </div>
 
-function ResumenView({ data, manicurists, names, totals, tips }) {
-  const grandTotal  = names.reduce((s,n) => s+totals[n], 0);
-  const grandTips   = names.reduce((s,n) => s+tips[n], 0);
-  const grandCom    = names.reduce((s,n) => s+(totals[n]*manicurists[n].commission), 0);
-
-  // payment breakdown (all entries)
-  const byPayment = {Efectivo:0, Transferencia:0, Tarjeta:0};
-  names.forEach(n => data.entries[n].forEach(e => {
-    byPayment[e.payment||"Efectivo"] += e.amount;
-  }));
-
-  return (
-    <div style={{display:"flex",flexDirection:"column",gap:"1.25rem"}}>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:9}}>
-        <MetricCard label="Venta total" value={fmtMXN(grandTotal)}/>
-        <MetricCard label="Comisiones" value={fmtMXN(grandCom)}/>
-        <MetricCard label="Propinas totales" value={fmtMXN(grandTips)}/>
-        <MetricCard label="Ganancia neta" value={fmtMXN(grandTotal-grandCom)}/>
-      </div>
-
-      {/* Payment method breakdown */}
-      <div style={{background:"var(--color-background-primary)",border:"0.5px solid var(--color-border-tertiary)",borderRadius:"var(--border-radius-lg)",padding:"14px 16px"}}>
-        <p style={{fontSize:12,fontWeight:500,color:"var(--color-text-secondary)",margin:"0 0 10px",textTransform:"uppercase",letterSpacing:"0.05em"}}>Ventas por método de pago</p>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(120px,1fr))",gap:8}}>
-          {Object.entries(byPayment).map(([pm,amt]) => {
-            const icon = pm==="Transferencia"?"ti-transfer":pm==="Tarjeta"?"ti-credit-card":"ti-cash";
-            return (
-              <div key={pm} style={{background:"var(--color-background-secondary)",borderRadius:"var(--border-radius-md)",padding:"9px 12px"}}>
-                <div style={{display:"flex",alignItems:"center",gap:5,marginBottom:3}}>
-                  <i className={`ti ${icon}`} style={{fontSize:13,color:"var(--color-text-secondary)"}} aria-hidden="true"/>
-                  <span style={{fontSize:12,color:"var(--color-text-secondary)"}}>{pm}</span>
-                </div>
-                <p style={{fontSize:15,fontWeight:500,margin:0,color:"var(--color-text-primary)"}}>{fmtMXN(amt)}</p>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Per manicurist */}
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(270px,1fr))",gap:"1rem"}}>
-        {names.map(name => {
-          const meta = manicurists[name];
-          const total = totals[name];
-          const tip   = tips[name];
-          const commission = total * meta.commission;
-          const reached = total >= meta.goal;
-          const entries = data.entries[name]||[];
-          const byService = {};
-          entries.forEach(e => { byService[e.service]=(byService[e.service]||0)+e.amount; });
-          const entByPayment = {Efectivo:0,Transferencia:0,Tarjeta:0};
-          entries.forEach(e => { entByPayment[e.payment||"Efectivo"]+=(e.amount||0); });
-
-          return (
-            <div key={name} style={{background:"var(--color-background-primary)",border:"0.5px solid var(--color-border-tertiary)",borderRadius:"var(--border-radius-lg)",overflow:"hidden"}}>
-              <div style={{background:meta.color,padding:"10px 16px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                <span style={{fontWeight:500,fontSize:15,color:"#fff"}}>{name}</span>
-                <span style={{fontSize:12,color:"rgba(255,255,255,0.85)"}}>
-                  {reached?"✓ Meta":"Pendiente"}
-                </span>
-              </div>
-              <div style={{padding:"14px 16px"}}>
-                <Row label="Venta total" value={fmtMXN(total)} big/>
-                <Row label={`Comisión (${(meta.commission*100).toFixed(0)}%)`} value={fmtMXN(commission)} accent={meta.color}/>
-                <Row label="Propinas" value={fmtMXN(tip)} accent="#3B6D11"/>
-                <Row label="Servicios" value={entries.length}/>
-                <Row label={`Meta ${fmtMXN(meta.goal)}`} value={reached?"Alcanzada":"Pendiente"} ok={reached}/>
-
-                {Object.keys(byService).length>0 && (
-                  <div style={{marginTop:10}}>
-                    <p style={{fontSize:11,color:"var(--color-text-secondary)",margin:"0 0 5px",fontWeight:500,textTransform:"uppercase",letterSpacing:"0.05em"}}>Por servicio</p>
-                    {Object.entries(byService).sort((a,b)=>b[1]-a[1]).map(([srv,amt])=>(
-                      <div key={srv} style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"3px 0",borderBottom:"0.5px solid var(--color-border-tertiary)"}}>
-                        <span style={{color:"var(--color-text-secondary)"}}>{srv}</span>
-                        <span style={{color:"var(--color-text-primary)",fontWeight:500}}>{fmtMXN(amt)}</span>
-                      </div>
+            {!isManual ? (
+              <>
+                <div>
+                  <Label>Categoría</Label>
+                  <div style={{ display:"flex", gap:6, overflowX:"auto", paddingBottom:2 }}>
+                    {CATALOG.map((c, i) => (
+                      <Pill key={i} label={c.cat} active={catIdx===i} onClick={() => { setCatIdx(i); setSvcId(null); }} />
                     ))}
                   </div>
-                )}
-
-                <div style={{marginTop:12,background:"var(--color-background-secondary)",borderRadius:"var(--border-radius-md)",padding:"9px 13px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                  <span style={{fontSize:13,fontWeight:500,color:"var(--color-text-primary)"}}>Total a pagar</span>
-                  <span style={{fontSize:17,fontWeight:500,color:meta.color}}>{fmtMXN(commission)}</span>
                 </div>
+                <div>
+                  <Label>Servicio *</Label>
+                  {todaySvcs.map(s => (
+                    <button key={s.id} onClick={() => setSvcId(s.id)} style={{
+                      display:"flex", justifyContent:"space-between", alignItems:"center",
+                      width:"100%", padding:"11px 14px", marginBottom:5, borderRadius:8, cursor:"pointer",
+                      border:`1px solid ${svcId===s.id ? PINK : BORDER}`,
+                      background: svcId===s.id ? PINK_LIGHT : "white", textAlign:"left",
+                    }}>
+                      <span style={{ fontSize:13, color: svcId===s.id ? PINK : "#444" }}>{s.name}</span>
+                      <span style={{ fontSize:14, fontWeight:700, color:PINK }}>{fmt(s.price)}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <Label>Nombre del servicio *</Label>
+                  <input value={manualName} onChange={e => setManualName(e.target.value)} placeholder="Ej: Diseño especial..."
+                    style={{ width:"100%", padding:"10px 12px", border:`1px solid ${BORDER}`, borderRadius:8, fontSize:13, boxSizing:"border-box", background:"white" }} />
+                </div>
+                <div>
+                  <Label>Precio *</Label>
+                  <input value={manualPrice} onChange={e => setManualPrice(e.target.value)} type="number" placeholder="0"
+                    style={{ width:"100%", padding:"10px 12px", border:`1px solid ${BORDER}`, borderRadius:8, fontSize:13, boxSizing:"border-box", background:"white" }} />
+                </div>
+              </>
+            )}
+
+            <div>
+              <Label>Método de pago</Label>
+              <div style={{ display:"flex", gap:6 }}>
+                {PAY_METHODS.map(m => <Pill key={m} label={m} active={pay===m} onClick={() => setPay(m)} />)}
               </div>
             </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
-// ── Historial View ────────────────────────────────────────────────────────────
+            <div>
+              <Label>Propina (opcional)</Label>
+              <input value={tip} onChange={e => setTip(e.target.value)} type="number" placeholder="$0"
+                style={{ width:"100%", padding:"10px 12px", border:`1px solid ${BORDER}`, borderRadius:8, fontSize:13, boxSizing:"border-box", background:"white" }} />
+            </div>
 
-function HistorialView({ history }) {
-  if (!history||history.length===0) return (
-    <div style={{padding:"2rem",textAlign:"center",color:"var(--color-text-secondary)",fontSize:14}}>
-      Aún no hay semanas cerradas en el historial.
-    </div>
-  );
-  return (
-    <div style={{display:"flex",flexDirection:"column",gap:"1rem"}}>
-      {[...history].reverse().map((week,i) => {
-        const m = week.manicurists || DEFAULT_MANICURISTS;
-        const ns = Object.keys(m);
-        const label = week.weekKey.replace("week-","Semana del ");
-        const grandT = ns.reduce((s,n)=>s+(week.entries[n]||[]).reduce((a,e)=>a+e.amount,0),0);
-        const grandC = ns.reduce((s,n)=>s+(week.entries[n]||[]).reduce((a,e)=>a+e.amount,0)*m[n].commission,0);
-        const grandTips = ns.reduce((s,n)=>s+(week.entries[n]||[]).reduce((a,e)=>a+(e.tip||0),0),0);
-        return (
-          <div key={i} style={{background:"var(--color-background-primary)",border:"0.5px solid var(--color-border-tertiary)",borderRadius:"var(--border-radius-lg)",overflow:"hidden"}}>
-            <div style={{background:"var(--color-background-secondary)",padding:"9px 16px",borderBottom:"0.5px solid var(--color-border-tertiary)",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-              <span style={{fontSize:13,fontWeight:500,color:"var(--color-text-primary)"}}>{label}</span>
-              <span style={{fontSize:12,color:"var(--color-text-secondary)"}}>{fmtMXN(grandT)} total</span>
-            </div>
-            <div style={{padding:"12px 16px",display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8}}>
-              {ns.map(n => {
-                const tot = (week.entries[n]||[]).reduce((s,e)=>s+e.amount,0);
-                const com = tot*m[n].commission;
-                const tp  = (week.entries[n]||[]).reduce((s,e)=>s+(e.tip||0),0);
-                return <SmallCard key={n} label={n} value={fmtMXN(tot)} sub={`Com: ${fmtMXN(com)} · Prop: ${fmtMXN(tp)}`} color={m[n].color}/>;
-              })}
-              <SmallCard label="Comisiones pagadas" value={fmtMXN(grandC)} sub={`Propinas: ${fmtMXN(grandTips)}`} color="var(--color-text-primary)"/>
-            </div>
+            <button onClick={addEntry} style={{
+              background:PINK, color:"white", border:"none", padding:"13px", borderRadius:10,
+              fontSize:15, fontWeight:700, cursor:"pointer", marginTop:2,
+            }}>✓  Registrar Servicio</button>
+
+            {todayEnt.length > 0 && (
+              <div>
+                <Label>Últimos registros de hoy</Label>
+                {todayEnt.slice(0, 5).map(e => {
+                  const mani = getMani(e.maniId);
+                  return (
+                    <div key={e.id} style={{ display:"flex", justifyContent:"space-between", alignItems:"center",
+                      background:"white", borderRadius:8, padding:"9px 12px", marginBottom:5, border:`1px solid ${BORDER}` }}>
+                      <div>
+                        <div style={{ fontSize:13, color:"#333" }}>{e.service}</div>
+                        <div style={{ fontSize:11, color:"#bbb" }}>
+                          <span style={{ color:mani.color, fontWeight:600 }}>{mani.name}</span>
+                          {" · "}{e.pay}{e.tip ? ` · +${fmt(e.tip)} propina` : ""}
+                          {e.client ? ` · ${e.client}` : ""}
+                        </div>
+                      </div>
+                      <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                        <span style={{ color:PINK, fontWeight:700, fontSize:14 }}>{fmt(e.price)}</span>
+                        <button onClick={() => delEntry(e.id)} style={{ background:"none", border:"none", cursor:"pointer", color:"#ddd", fontSize:18, lineHeight:1, padding:0 }}>×</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        );
-      })}
-    </div>
-  );
-}
+        )}
 
-// ── Config View ───────────────────────────────────────────────────────────────
+        {tab === "today" && (
+          <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+            <Card style={{ background:PINK, border:"none" }}>
+              <div style={{ fontSize:10, letterSpacing:2, color:"rgba(255,255,255,0.65)" }}>TOTAL DEL DÍA</div>
+              <div style={{ fontSize:38, fontWeight:700, color:"white", marginTop:4 }}>{fmt(todayTotal)}</div>
+              <div style={{ fontSize:12, color:"rgba(255,255,255,0.75)", marginTop:4 }}>
+                {todayEnt.length} servicios · {fmt(todayTips)} en propinas
+              </div>
+            </Card>
 
-function ConfigView({ manicurists, names, addManicurist, removeManicurist }) {
-  const [newName,   setNewName]   = useState("");
-  const [newGoal,   setNewGoal]   = useState("5000");
-  const [newCom,    setNewCom]    = useState("10");
-  const [newColor,  setNewColor]  = useState(COLOR_PALETTE[2]);
-  const [error,     setError]     = useState("");
+            <Card>
+              <Label>Por método de pago</Label>
+              {todayByPay.map(p => (
+                <div key={p.m} style={{ display:"flex", justifyContent:"space-between", padding:"7px 0", borderBottom:`1px solid ${PINK_LIGHT}` }}>
+                  <span style={{ fontSize:13, color:"#555" }}>{p.m}</span>
+                  <span style={{ fontSize:14, fontWeight:700, color:PINK }}>{fmt(p.total)}</span>
+                </div>
+              ))}
+            </Card>
 
-  const submit = () => {
-    const n = newName.trim();
-    if (!n) { setError("Escribe el nombre."); return; }
-    if (manicurists[n]) { setError("Ya existe una manicurista con ese nombre."); return; }
-    if (!parseFloat(newGoal)||!parseFloat(newCom)) { setError("Revisa meta y comisión."); return; }
-    addManicurist(n, parseFloat(newGoal), parseFloat(newCom)/100, newColor);
-    setNewName(""); setNewGoal("5000"); setNewCom("10"); setError("");
-  };
+            <Card>
+              <Label>Por manicurista</Label>
+              {manis.map(m => {
+                const me = todayEnt.filter(e => e.maniId === m.id);
+                const mt = me.reduce((s, e) => s + e.price, 0);
+                const mTips = me.reduce((s, e) => s + e.tip, 0);
+                if (!me.length) return null;
+                const pct = Math.min(100, Math.round((mt / m.goal) * 100));
+                return (
+                  <div key={m.id} style={{ paddingBottom:10, marginBottom:10, borderBottom:`1px solid ${PINK_LIGHT}` }}>
+                    <div style={{ display:"flex", justifyContent:"space-between" }}>
+                      <div style={{ display:"flex", alignItems:"center", gap:7 }}>
+                        <div style={{ width:8, height:8, borderRadius:"50%", background:m.color }} />
+                        <span style={{ fontSize:13, fontWeight:700, color:"#333" }}>{m.name}</span>
+                      </div>
+                      <span style={{ fontSize:14, fontWeight:700, color:PINK }}>{fmt(mt)}</span>
+                    </div>
+                    <div style={{ fontSize:11, color:"#bbb", margin:"3px 0 6px 15px" }}>
+                      {me.length} servicios · {fmt(mTips)} propinas · comisión ~{fmt(mt * m.commission / 100)}
+                    </div>
+                    <div style={{ height:5, background:PINK_LIGHT, borderRadius:3, marginLeft:15 }}>
+                      <div style={{ height:5, background:m.color, borderRadius:3, width:`${pct}%` }} />
+                    </div>
+                    <div style={{ fontSize:10, color:"#ccc", marginTop:2, marginLeft:15 }}>Meta semanal {fmt(m.goal)} · {pct}% acumulado hoy</div>
+                  </div>
+                );
+              })}
+              {!todayEnt.length && <div style={{ textAlign:"center", color:"#ccc", fontSize:13, padding:8 }}>Sin servicios hoy</div>}
+            </Card>
 
-  return (
-    <div style={{display:"flex",flexDirection:"column",gap:"1.25rem"}}>
-      {/* Current manicurists */}
-      <div>
-        <p style={{fontSize:13,fontWeight:500,color:"var(--color-text-secondary)",margin:"0 0 10px",textTransform:"uppercase",letterSpacing:"0.05em"}}>Manicuristas activas</p>
-        <div style={{display:"flex",flexDirection:"column",gap:8}}>
-          {names.map(name => {
-            const m = manicurists[name];
-            return (
-              <div key={name} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 14px",background:"var(--color-background-primary)",border:"0.5px solid var(--color-border-tertiary)",borderRadius:"var(--border-radius-md)"}}>
-                <div style={{display:"flex",alignItems:"center",gap:10}}>
-                  <div style={{width:14,height:14,borderRadius:"50%",background:m.color,flexShrink:0}}/>
-                  <div>
-                    <span style={{fontSize:14,fontWeight:500,color:"var(--color-text-primary)"}}>{name}</span>
-                    <span style={{fontSize:12,color:"var(--color-text-secondary)",marginLeft:8}}>
-                      Meta {fmtMXN(m.goal)} · Comisión {(m.commission*100).toFixed(0)}%
-                    </span>
+            <Card>
+              <Label>Detalle completo ({todayEnt.length} servicios)</Label>
+              {!todayEnt.length && <div style={{ textAlign:"center", color:"#ccc", fontSize:13 }}>Sin registros</div>}
+              {todayEnt.map(e => {
+                const mani = getMani(e.maniId);
+                return (
+                  <div key={e.id} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"8px 0", borderBottom:`1px solid ${PINK_LIGHT}` }}>
+                    <div>
+                      <div style={{ fontSize:13, color:"#333" }}>{e.service}</div>
+                      <div style={{ fontSize:11, color:"#bbb" }}>
+                        <span style={{ color:mani.color }}>{mani.name}</span> · {e.pay}
+                        {e.client ? ` · ${e.client}` : ""}
+                      </div>
+                    </div>
+                    <span style={{ color:PINK, fontWeight:700, fontSize:13 }}>{fmt(e.price)}</span>
+                  </div>
+                );
+              })}
+            </Card>
+          </div>
+        )}
+
+        {tab === "history" && (
+          <div>
+            {!sortedDates.length && (
+              <div style={{ textAlign:"center", color:"#ccc", padding:40, fontSize:14 }}>Sin historial aún. Empieza registrando servicios.</div>
+            )}
+            {sortedDates.map(d => {
+              const de = dateGroups[d];
+              const dt = de.reduce((s, e) => s + e.price, 0);
+              const tips = de.reduce((s, e) => s + e.tip, 0);
+              return (
+                <div key={d} style={{ marginBottom:12 }}>
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center",
+                    background:PINK_LIGHT, borderRadius:"8px 8px 0 0", padding:"9px 14px" }}>
+                    <div>
+                      <div style={{ fontSize:13, fontWeight:700, color:PINK }}>{fmtDate(d)}</div>
+                      <div style={{ fontSize:10, color:PINK_MID }}>{de.length} servicios · {fmt(tips)} propinas</div>
+                    </div>
+                    <div style={{ fontSize:18, fontWeight:700, color:PINK }}>{fmt(dt)}</div>
+                  </div>
+                  <div style={{ background:"white", border:`1px solid ${BORDER}`, borderRadius:"0 0 8px 8px" }}>
+                    {de.map(e => {
+                      const mani = getMani(e.maniId);
+                      return (
+                        <div key={e.id} style={{ display:"flex", justifyContent:"space-between", alignItems:"center",
+                          padding:"9px 14px", borderBottom:`1px solid ${PINK_LIGHT}` }}>
+                          <div>
+                            <div style={{ fontSize:13, color:"#333" }}>{e.service}</div>
+                            <div style={{ fontSize:11, color:"#bbb" }}>
+                              <span style={{ color:mani.color }}>{mani.name}</span> · {e.pay}
+                            </div>
+                          </div>
+                          <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                            <span style={{ color:PINK, fontWeight:700, fontSize:13 }}>{fmt(e.price)}</span>
+                            <button onClick={() => delEntry(e.id)} style={{ background:"none", border:"none", cursor:"pointer", color:"#ddd", fontSize:18, lineHeight:1, padding:0 }}>×</button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-                <button onClick={()=>removeManicurist(name)}
-                  style={{background:"none",border:"none",cursor:"pointer",padding:"4px 6px"}} aria-label="Eliminar">
-                  <i className="ti ti-user-minus" style={{fontSize:15,color:"#A32D2D"}}/>
+              );
+            })}
+          </div>
+        )}
+
+        {tab === "settings" && (
+          <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+            <Label>Gestión de Manicuristas</Label>
+
+            {manis.map((m, i) => (
+              <Card key={m.id}>
+                {editManiIdx === i ? (
+                  <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+                    <div>
+                      <Label>Nombre</Label>
+                      <input value={m.name} onChange={e => { const n=[...manis]; n[i]={...m,name:e.target.value}; setManis(n); }}
+                        style={{ width:"100%", padding:"8px 10px", border:`1px solid ${BORDER}`, borderRadius:6, fontSize:13, boxSizing:"border-box" }} />
+                    </div>
+                    <div style={{ display:"flex", gap:8 }}>
+                      <div style={{ flex:1 }}>
+                        <Label>Meta semanal $</Label>
+                        <input value={m.goal} type="number" onChange={e => { const n=[...manis]; n[i]={...m,goal:parseFloat(e.target.value)||0}; setManis(n); }}
+                          style={{ width:"100%", padding:"8px 10px", border:`1px solid ${BORDER}`, borderRadius:6, fontSize:13, boxSizing:"border-box" }} />
+                      </div>
+                      <div style={{ flex:1 }}>
+                        <Label>Comisión %</Label>
+                        <input value={m.commission} type="number" onChange={e => { const n=[...manis]; n[i]={...m,commission:parseFloat(e.target.value)||0}; setManis(n); }}
+                          style={{ width:"100%", padding:"8px 10px", border:`1px solid ${BORDER}`, borderRadius:6, fontSize:13, boxSizing:"border-box" }} />
+                      </div>
+                    </div>
+                    <div style={{ display:"flex", gap:6 }}>
+                      <button onClick={() => { persist(undefined, manis); setEditManiIdx(null); }}
+                        style={{ flex:1, padding:"8px", background:PINK, color:"white", border:"none", borderRadius:8, cursor:"pointer", fontSize:13, fontWeight:700 }}>
+                        Guardar
+                      </button>
+                      <button onClick={() => setEditManiIdx(null)}
+                        style={{ flex:1, padding:"8px", background:PINK_LIGHT, color:PINK, border:"none", borderRadius:8, cursor:"pointer", fontSize:13 }}>
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+                      <div style={{ width:10, height:10, borderRadius:"50%", background:m.color, flexShrink:0 }} />
+                      <div>
+                        <div style={{ fontSize:14, fontWeight:700, color:"#333" }}>{m.name}</div>
+                        <div style={{ fontSize:11, color:"#bbb" }}>Meta {fmt(m.goal)}/semana · {m.commission}% comisión</div>
+                      </div>
+                    </div>
+                    <button onClick={() => setEditManiIdx(i)}
+                      style={{ background:PINK_LIGHT, color:PINK, border:"none", borderRadius:6, padding:"6px 14px", fontSize:12, cursor:"pointer", fontWeight:700 }}>
+                      Editar
+                    </button>
+                  </div>
+                )}
+              </Card>
+            ))}
+
+            <Card style={{ border:`1px dashed ${BORDER}` }}>
+              <Label>Agregar nueva manicurista</Label>
+              <div style={{ display:"flex", gap:8 }}>
+                <input value={newManiName} onChange={e => setNewManiName(e.target.value)} placeholder="Nombre completo..."
+                  style={{ flex:1, padding:"8px 10px", border:`1px solid ${BORDER}`, borderRadius:6, fontSize:13 }} />
+                <button onClick={() => {
+                  if (!newManiName.trim()) return;
+                  const colors = [PINK, PINK_MID, "#9B3F72", "#7A2A50", "#D4607A", "#B5335A"];
+                  const next = [...manis, { id:`m${Date.now()}`, name:newManiName.trim(), commission:10, goal:3500, color:colors[manis.length % colors.length] }];
+                  setManis(next); persist(undefined, next); setNewManiName("");
+                }} style={{ padding:"8px 14px", background:PINK, color:"white", border:"none", borderRadius:6, fontSize:13, cursor:"pointer", fontWeight:700 }}>
+                  + Agregar
                 </button>
               </div>
-            );
-          })}
-        </div>
+            </Card>
+
+            <div style={{ background:PINK_LIGHT, borderRadius:8, padding:"12px 14px" }}>
+              <div style={{ fontSize:12, fontWeight:700, color:PINK, marginBottom:5 }}>Nota importante</div>
+              <div style={{ fontSize:12, color:"#C8405A", lineHeight:1.6 }}>
+                Los datos se guardan en esta sesión de Claude. Para acceder desde cualquier celular o computadora de forma permanente, este archivo debe desplegarse en Vercel siguiendo la guía que ya tienes. Avísame cuando estés listo para ese paso.
+              </div>
+            </div>
+          </div>
+        )}
+
       </div>
-
-      {/* Add new */}
-      <div style={{background:"var(--color-background-primary)",border:"0.5px solid var(--color-border-tertiary)",borderRadius:"var(--border-radius-lg)",padding:"16px"}}>
-        <p style={{fontSize:13,fontWeight:500,color:"var(--color-text-secondary)",margin:"0 0 12px",textTransform:"uppercase",letterSpacing:"0.05em"}}>Agregar manicurista</p>
-
-        <input type="text" placeholder="Nombre" value={newName}
-          onChange={e=>{setNewName(e.target.value);setError("");}}
-          style={{width:"100%",marginBottom:9,fontSize:14}}/>
-
-        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:9,marginBottom:9}}>
-          <div>
-            <label style={{fontSize:11,color:"var(--color-text-secondary)",display:"block",marginBottom:3}}>Meta semanal $</label>
-            <input type="number" value={newGoal} onChange={e=>setNewGoal(e.target.value)} style={{width:"100%",fontSize:13}}/>
-          </div>
-          <div>
-            <label style={{fontSize:11,color:"var(--color-text-secondary)",display:"block",marginBottom:3}}>Comisión %</label>
-            <input type="number" value={newCom} onChange={e=>setNewCom(e.target.value)} style={{width:"100%",fontSize:13}}/>
-          </div>
-        </div>
-
-        <div style={{marginBottom:12}}>
-          <label style={{fontSize:11,color:"var(--color-text-secondary)",display:"block",marginBottom:6}}>Color</label>
-          <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>
-            {COLOR_PALETTE.map(c=>(
-              <button key={c} onClick={()=>setNewColor(c)} aria-label={c}
-                style={{width:26,height:26,borderRadius:"50%",background:c,border:newColor===c?"3px solid var(--color-text-primary)":"2px solid transparent",cursor:"pointer",padding:0}}/>
-            ))}
-          </div>
-        </div>
-
-        {error && <p style={{fontSize:12,color:"#A32D2D",margin:"0 0 8px"}}>{error}</p>}
-
-        <button onClick={submit}
-          style={{width:"100%",fontSize:13,background:newColor,color:"#fff",border:"none",borderRadius:"var(--border-radius-md)",padding:"8px 0",cursor:"pointer"}}>
-          <i className="ti ti-user-plus" aria-hidden="true" style={{marginRight:5}}/>Agregar manicurista
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ── Shared components ─────────────────────────────────────────────────────────
-
-function MetricCard({ label, value }) {
-  return (
-    <div style={{background:"var(--color-background-secondary)",borderRadius:"var(--border-radius-md)",padding:"11px 13px"}}>
-      <p style={{fontSize:11,color:"var(--color-text-secondary)",margin:"0 0 3px"}}>{label}</p>
-      <p style={{fontSize:18,fontWeight:500,margin:0,color:"var(--color-text-primary)"}}>{value}</p>
-    </div>
-  );
-}
-function SmallCard({ label, value, sub, color }) {
-  return (
-    <div style={{background:"var(--color-background-secondary)",borderRadius:"var(--border-radius-md)",padding:"9px 11px"}}>
-      <p style={{fontSize:11,color:"var(--color-text-secondary)",margin:"0 0 2px"}}>{label}</p>
-      <p style={{fontSize:14,fontWeight:500,margin:0,color}}>{value}</p>
-      {sub&&<p style={{fontSize:11,color:"var(--color-text-secondary)",margin:"2px 0 0"}}>{sub}</p>}
-    </div>
-  );
-}
-function Row({ label, value, big, accent, ok }) {
-  return (
-    <div style={{display:"flex",justifyContent:"space-between",fontSize:big?14:13,padding:"5px 0",borderBottom:"0.5px solid var(--color-border-tertiary)"}}>
-      <span style={{color:"var(--color-text-secondary)"}}>{label}</span>
-      <span style={{fontWeight:big?500:400,color:accent||(ok===true?"#3B6D11":ok===false?"#A32D2D":"var(--color-text-primary)")}}>
-        {value}
-      </span>
     </div>
   );
 }
